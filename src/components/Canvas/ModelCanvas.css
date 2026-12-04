@@ -1,0 +1,346 @@
+/*Gestaltung der Zeichenfläche*/
+
+.canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+}
+
+.canvas--placing .react-flow__pane {
+  cursor: crosshair;
+}
+
+.canvas-message {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 12px;
+  border: 1px solid #d88;
+  border-radius: 4px;
+  background: #fff5f5;
+  color: #842029;
+  font-size: 13px;
+}
+
+.canvas-context-menu {
+  position: fixed;
+  z-index: 20000;
+  min-width: 172px;
+  padding: 4px;
+  border: 1px solid #c8c8c8;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+}
+
+.canvas-context-menu button {
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #242424;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.canvas-context-menu button:hover,
+.canvas-context-menu button:focus-visible {
+  outline: none;
+  background: #f0f0f0;
+}
+
+.actor-node {
+  width: 100%;
+  height: 100%;
+  padding: 14px;
+  border: 2px solid #53677d;
+  border-radius: 0;
+  background: #f3f6f9;
+}
+
+.actor-node__label {
+  color: #263445;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dependency-node-handle {
+  opacity: 0;
+}
+
+.market-segment-node {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.market-segment-node__rectangle {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #806b45;
+  background: #fffaf0;
+  color: #493c25;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.market-segment-node__rectangle--back {
+  inset: 0 10px 10px 0;
+  background: #f5ead0;
+}
+
+.market-segment-node__rectangle--middle {
+  inset: 5px;
+  background: #fff4db;
+}
+
+.market-segment-node__rectangle--front {
+  inset: 10px 0 0 10px;
+  align-items: flex-start;
+  padding: 8px;
+  white-space: nowrap;
+}
+
+.logical-node {
+  position: relative;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+
+.logical-node__symbol {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.logical-node__symbol line {
+  stroke: #000;
+  stroke-width: 1.25;
+}
+
+.logical-node__symbol circle,
+.logical-node__handle {
+  fill: #000;
+  background: #000;
+}
+
+.logical-node__handle {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  border-radius: 50%;
+}
+
+.value-interface-node {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.value-interface-node__oval {
+  position: absolute;
+  inset: 0;
+  border: 2px solid #000;
+  border-radius: 14px;
+  background: #f6c6d4;
+}
+
+.value-interface-node__dot {
+  position: absolute;
+  z-index: 1;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #000;
+}
+
+.value-interface-node--top .value-interface-node__dot {
+  bottom: -3px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.value-interface-node--right .value-interface-node__dot {
+  top: 50%;
+  left: -3px;
+  transform: translateY(-50%);
+}
+
+.value-interface-node--bottom .value-interface-node__dot {
+  top: -3px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.value-interface-node--left .value-interface-node__dot {
+  top: 50%;
+  right: -3px;
+  transform: translateY(-50%);
+}
+
+.value-interface-node__handle {
+  z-index: 2;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+  pointer-events: all;
+}
+
+.value-interface-node__dependency-source-handle {
+  pointer-events: none;
+}
+
+.value-interface-node--top .value-interface-node__handle {
+  bottom: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.value-interface-node--right .value-interface-node__handle {
+  top: 50%;
+  left: -7px;
+  transform: translateY(-50%);
+}
+
+.value-interface-node--bottom .value-interface-node__handle {
+  top: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.value-interface-node--left .value-interface-node__handle {
+  top: 50%;
+  right: -7px;
+  transform: translateY(-50%);
+}
+
+.stimulus-node {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 2px solid #000;
+  background: #e53935;
+  box-sizing: border-box;
+}
+
+.stimulus-node--stop-stimulus::before {
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: #fff;
+  content: '';
+  pointer-events: none;
+}
+
+.stimulus-node--stop-stimulus::after {
+  position: absolute;
+  inset: 4px;
+  border: 2px solid #000;
+  border-radius: 50%;
+  background: #e53935;
+  content: '';
+  pointer-events: none;
+}
+
+.stimulus-node__handle {
+  top: 50%;
+  right: -4px;
+  left: auto;
+  bottom: auto;
+  z-index: 2;
+  width: 8px;
+  height: 8px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+  transform: translateY(-50%);
+  pointer-events: all;
+}
+
+.stimulus-node__dependency-handle {
+  top: 50%;
+  left: -4px;
+  z-index: 2;
+  width: 8px;
+  height: 8px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+  transform: translateY(-50%);
+  pointer-events: all;
+}
+
+.value-port-node-wrapper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.value-port-node {
+  width: 100%;
+  height: 100%;
+  background: #000;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  transform-origin: center;
+}
+
+.value-port-node__handle {
+  z-index: 2;
+  width: 8px;
+  height: 8px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+  pointer-events: all;
+  cursor: crosshair;
+  transition: opacity 100ms ease;
+}
+
+.value-port-connection__label {
+  position: absolute;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 92%);
+  color: #000;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.react-flow__node-value-port:hover .value-port-node__handle,
+.react-flow__node-value-port:focus-within .value-port-node__handle {
+  border: 1px solid #000;
+  background: #fff;
+  opacity: 1;
+}
+
+.value-port-node--up {
+  transform: rotate(-90deg);
+}
+
+.value-port-node--down {
+  transform: rotate(90deg);
+}
+
+.value-port-node--left {
+  transform: rotate(180deg);
+}

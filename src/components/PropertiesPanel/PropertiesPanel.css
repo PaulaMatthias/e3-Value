@@ -1,0 +1,78 @@
+/*Gestaltung der Eigenschaftenleiste*/
+
+.properties-panel {
+  width: 260px;
+  min-width: 260px;
+  padding: 20px;
+  background: #f4f5f7;
+  border-left: 1px solid #ddd;
+}
+
+.properties-panel h2 {
+  font-size: 18px;
+  margin-bottom: 20px;
+}
+
+.properties-panel p {
+  font-size: 14px;
+  color: #777;
+}
+
+.properties-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.properties-form .properties-element-type {
+  margin-bottom: 8px;
+  color: #777;
+  font-weight: 600;
+}
+
+.properties-form label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.properties-form input,
+.properties-form textarea,
+.properties-form select,
+.properties-form button {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #fff;
+  color: #222;
+  font: inherit;
+}
+
+.properties-form textarea {
+  resize: vertical;
+}
+
+.logical-node-properties__counts p {
+  margin: 0;
+  color: #333;
+}
+
+.logical-node-properties__status {
+  margin: 4px 0 0;
+  font-weight: 700;
+}
+
+.logical-node-properties__status--complete {
+  color: #28643a !important;
+}
+
+.logical-node-properties__status--incomplete {
+  color: #842029 !important;
+}
+
+.logical-node-properties__messages {
+  margin: 0;
+  padding-left: 20px;
+  color: #842029;
+  font-size: 13px;
+}
