@@ -1,18 +1,28 @@
 //rechte Eigenschaftenleiste
 
 import { modelElementLabels } from '../../model';
-import type { ModelElementChanges, SelectedModelElement } from '../../model';
+import type {
+  ModelElementChanges,
+  SelectedModelElement,
+  ValuePortArrangement,
+} from '../../model';
 import './PropertiesPanel.css';
 
 type PropertiesPanelProps = {
   selectedElement: SelectedModelElement | null;
   onChange: (id: string, changes: ModelElementChanges) => void;
+  onArrangeValuePorts: (interfaceId: string, arrangement: ValuePortArrangement) => void;
 };
 
-function PropertiesPanel({ selectedElement, onChange }: PropertiesPanelProps) {
+function PropertiesPanel({
+  selectedElement,
+  onChange,
+  onArrangeValuePorts,
+}: PropertiesPanelProps) {
   const isEditableElement =
     selectedElement?.type === 'actor' ||
     selectedElement?.type === 'market-segment';
+  const isValueActivity = selectedElement?.type === 'value-activity';
 
   const elementTypeLabel =
     selectedElement?.type === 'actor'
@@ -27,6 +37,20 @@ function PropertiesPanel({ selectedElement, onChange }: PropertiesPanelProps) {
 
       {!selectedElement ? (
         <p>Kein Element ausgewählt.</p>
+      ) : isValueActivity ? (
+        <div className="properties-form">
+          <p className="properties-element-type">
+            {modelElementLabels['Value Activity']}
+          </p>
+          <label htmlFor="value-activity-name">Name</label>
+          <input
+            id="value-activity-name"
+            value={selectedElement.label}
+            onChange={(event) =>
+              onChange(selectedElement.id, { label: event.target.value })
+            }
+          />
+        </div>
       ) : isEditableElement ? (
         <div className="properties-form">
           <p className="properties-element-type">{elementTypeLabel}</p>
@@ -114,6 +138,44 @@ function PropertiesPanel({ selectedElement, onChange }: PropertiesPanelProps) {
                 : 'Ausgang hinzufügen'}
             </button>
           )}
+        </div>
+      ) : selectedElement.type === 'value-interface' ? (
+        <div className="properties-form">
+          <p className="properties-element-type">
+            {modelElementLabels['Value Interface']}
+          </p>
+          <p>
+            Ausrichtung:{' '}
+            {selectedElement.orientation === 'horizontal'
+              ? 'Horizontal'
+              : 'Vertikal'}
+          </p>
+          <p>Wertports: {selectedElement.valuePortCount ?? 0}</p>
+          <button
+            type="button"
+            disabled={(selectedElement.valuePortCount ?? 0) === 0}
+            onClick={() =>
+              onArrangeValuePorts(selectedElement.id, 'evenly-spaced')
+            }
+          >
+            {selectedElement.orientation === 'horizontal'
+              ? 'Wertports horizontal gleichmäßig verteilen'
+              : 'Wertports vertikal gleichmäßig verteilen'}
+          </button>
+          <button
+            type="button"
+            disabled={(selectedElement.valuePortCount ?? 0) === 0}
+            onClick={() =>
+              onArrangeValuePorts(
+                selectedElement.id,
+                'center-between-long-sides',
+              )
+            }
+          >
+            {selectedElement.orientation === 'horizontal'
+              ? 'Wertports zwischen Ober- und Unterseite zentrieren'
+              : 'Wertports zwischen den Längsseiten zentrieren'}
+          </button>
         </div>
       ) : selectedElement.type === 'value-port' ? (
         <div className="properties-form">

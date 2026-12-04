@@ -65,13 +65,32 @@
 
 .actor-node__label {
   color: #263445;
-  font-size: 14px;
+  font-size: 18px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .dependency-node-handle {
   opacity: 0;
+}
+
+.value-activity-node__label-measure {
+  visibility: hidden;
+}
+
+.value-activity-node__label {
+  position: absolute;
+  z-index: 1;
+  max-width: calc(100% - 8px);
+  transform: translate(-50%, -50%);
+  text-align: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.value-activity-node__label:active {
+  cursor: grabbing;
 }
 
 .market-segment-node {
@@ -85,22 +104,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid #806b45;
-  background: #fffaf0;
-  color: #493c25;
-  font-size: 14px;
+  border: 2px solid #53677d;
+  background: #f3f6f9;
+  color: #263445;
+  font-size: 18px;
   font-weight: 600;
   text-align: center;
 }
 
 .market-segment-node__rectangle--back {
   inset: 0 10px 10px 0;
-  background: #f5ead0;
 }
 
 .market-segment-node__rectangle--middle {
   inset: 5px;
-  background: #fff4db;
 }
 
 .market-segment-node__rectangle--front {
@@ -121,7 +138,9 @@
   position: absolute;
   inset: 0;
   overflow: visible;
-  pointer-events: none;
+  width: 8px;
+  height: 8px;
+  pointer-events: all;
 }
 
 .logical-node__symbol line {
@@ -201,7 +220,9 @@
 }
 
 .value-interface-node__dependency-source-handle {
-  pointer-events: none;
+  width: 8px;
+  height: 8px;
+  pointer-events: all;
 }
 
 .value-interface-node--top .value-interface-node__handle {
@@ -226,6 +247,22 @@
   top: 50%;
   right: -7px;
   transform: translateY(-50%);
+}
+
+.value-interface-node--top .value-interface-node__dependency-source-handle {
+  bottom: -3px;
+}
+
+.value-interface-node--right .value-interface-node__dependency-source-handle {
+  left: -3px;
+}
+
+.value-interface-node--bottom .value-interface-node__dependency-source-handle {
+  top: -3px;
+}
+
+.value-interface-node--left .value-interface-node__dependency-source-handle {
+  right: -3px;
 }
 
 .stimulus-node {
@@ -287,6 +324,14 @@
   pointer-events: all;
 }
 
+.stimulus-node__handle--visible {
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  background: #000;
+  opacity: 1;
+}
+
 .value-port-node-wrapper {
   position: relative;
   width: 100%;
@@ -316,6 +361,7 @@
 
 .value-port-connection__label {
   position: absolute;
+  z-index: 3;
   padding: 2px 6px;
   border-radius: 2px;
   background: rgb(255 255 255 / 92%);
@@ -334,13 +380,13 @@
 }
 
 .value-port-node--up {
-  transform: rotate(-90deg);
+  clip-path: polygon(0 100%, 50% 0, 100% 100%);
 }
 
 .value-port-node--down {
-  transform: rotate(90deg);
+  clip-path: polygon(0 0, 50% 100%, 100% 0);
 }
 
 .value-port-node--left {
-  transform: rotate(180deg);
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
 }

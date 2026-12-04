@@ -24,3 +24,43 @@ body,
   min-width: 0;
   height: 100%;
 }
+
+.workspace-loading {
+  position: fixed;
+  z-index: 40000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(255 255 255 / 84%);
+  color: #263445;
+  font-size: 16px;
+}
+
+.model-file-error {
+  position: fixed;
+  z-index: 50000;
+  top: 12px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(720px, calc(100vw - 24px));
+  padding: 10px 12px;
+  transform: translateX(-50%);
+  border: 1px solid #d88;
+  border-radius: 4px;
+  background: #fff5f5;
+  color: #842029;
+  font-size: 13px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 16%);
+}
+
+.model-file-error button {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid #cda1a1;
+  border-radius: 3px;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+}

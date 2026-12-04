@@ -128,7 +128,26 @@ export const VALUE_PORT_SIZE = 14;
 export const VALUE_PORT_GAP = 8;
 export const VALUE_PORT_PADDING = 24;
 export const STIMULUS_SIZE = 18;
+export type ValueInterfaceOrientation = 'vertical' | 'horizontal';
 export const VALUE_INTERFACE_DEFAULT_SIZE = { width: 48, height: 120 } as const;
+export const VALUE_INTERFACE_HORIZONTAL_DEFAULT_SIZE = {
+  width: 120,
+  height: 48,
+} as const;
+
+export function getValueInterfaceDefaultSize(
+  orientation: ValueInterfaceOrientation,
+) {
+  return orientation === 'horizontal'
+    ? VALUE_INTERFACE_HORIZONTAL_DEFAULT_SIZE
+    : VALUE_INTERFACE_DEFAULT_SIZE;
+}
+
+export function getValueInterfaceOrientation(
+  node: Node,
+): ValueInterfaceOrientation {
+  return node.data.orientation === 'horizontal' ? 'horizontal' : 'vertical';
+}
 
 export const CONTAINER_MIN_SIZES = {
   actor: { width: 360, height: 240 },
@@ -253,23 +272,68 @@ export function resizeContainerNodes(nodes: Node[]) {
   });
 }
 
+function centerActorValueActivities(nodes: Node[]) {
+  return nodes.map((node) => {
+    if (node.data.kind !== 'value-activity' || !node.parentId) {
+      return node;
+    }
+
+    const actor = nodes.find(
+      (candidate) => candidate.id === node.parentId && candidate.type === 'actor',
+    );
+    if (!actor) {
+      return node;
+    }
+
+    const actorWidth = getNodeDimensions(
+      actor,
+      CONTAINER_MIN_SIZES.actor.width,
+      CONTAINER_MIN_SIZES.actor.height,
+    ).width;
+    const activityWidth = getNodeDimensions(
+      node,
+      ACTIVITY_WIDTH,
+      ACTIVITY_HEIGHT,
+    ).width;
+    const x = Math.max(12, (actorWidth - activityWidth) / 2);
+
+    return node.position.x === x
+      ? node
+      : { ...node, position: { ...node.position, x } };
+  });
+}
+
 function isInterfaceSide(value: unknown): value is InterfaceSide {
   return value === 'top' || value === 'right' || value === 'bottom' || value === 'left';
 }
 
-function getInterfaceDimensions(portCount: number, userResized: boolean) {
+function getInterfaceDimensions(
+  portCount: number,
+  userResized: boolean,
+  orientation: ValueInterfaceOrientation,
+) {
   const portsLength =
     portCount > 0
       ? VALUE_PORT_PADDING * 2 +
         portCount * VALUE_PORT_SIZE +
         (portCount - 1) * VALUE_PORT_GAP
       : 0;
+  const defaultSize = getValueInterfaceDefaultSize(orientation);
+
+  if (orientation === 'horizontal') {
+    return {
+      width: userResized
+        ? Math.max(32, portsLength)
+        : Math.max(defaultSize.width, portsLength),
+      height: userResized ? VALUE_PORT_SIZE + 8 : defaultSize.height,
+    };
+  }
 
   return {
-    width: userResized ? VALUE_PORT_SIZE + 8 : VALUE_INTERFACE_DEFAULT_SIZE.width,
+    width: userResized ? VALUE_PORT_SIZE + 8 : defaultSize.width,
     height: userResized
       ? Math.max(32, portsLength)
-      : Math.max(VALUE_INTERFACE_DEFAULT_SIZE.height, portsLength),
+      : Math.max(defaultSize.height, portsLength),
   };
 }
 
@@ -282,7 +346,9 @@ function clampAlongHost(position: number, hostLength: number, interfaceLength: n
 }
 
 export function resizeModelNodes(nodes: Node[]) {
-  let resizedNodes = resizeContainerNodes(nodes);
+  let resizedNodes = centerActorValueActivities(nodes);
+  resizedNodes = resizeContainerNodes(resizedNodes);
+  resizedNodes = centerActorValueActivities(resizedNodes);
 
   resizedNodes = resizedNodes.map((node) => {
     if (node.type !== 'value-interface' || !isInterfaceSide(node.data.side)) {
@@ -292,10 +358,16 @@ export function resizeModelNodes(nodes: Node[]) {
     const ports = resizedNodes.filter(
       (child) => child.parentId === node.id && child.type === 'value-port',
     );
+    const orientation = getValueInterfaceOrientation(node);
     const userResized = node.data.userResized === true;
-    const dimensions = getInterfaceDimensions(ports.length, userResized);
-    const fallbackWidth = VALUE_INTERFACE_DEFAULT_SIZE.width;
-    const fallbackHeight = VALUE_INTERFACE_DEFAULT_SIZE.height;
+    const dimensions = getInterfaceDimensions(
+      ports.length,
+      userResized,
+      orientation,
+    );
+    const defaultSize = getValueInterfaceDefaultSize(orientation);
+    const fallbackWidth = defaultSize.width;
+    const fallbackHeight = defaultSize.height;
     const preferredDimensions =
       node.data.isResizing === true
         ? getNodeDimensions(node, fallbackWidth, fallbackHeight)
@@ -323,6 +395,9 @@ export function resizeModelNodes(nodes: Node[]) {
     }
 
     const side = node.data.side;
+    const defaultSize = getValueInterfaceDefaultSize(
+      getValueInterfaceOrientation(node),
+    );
     const hostFallback =
       host.type === 'market-segment'
         ? CONTAINER_MIN_SIZES['market-segment']
@@ -332,8 +407,8 @@ export function resizeModelNodes(nodes: Node[]) {
     const hostDimensions = getNodeDimensions(host, hostFallback.width, hostFallback.height);
     const interfaceDimensions = getNodeDimensions(
       node,
-      VALUE_INTERFACE_DEFAULT_SIZE.width,
-      VALUE_INTERFACE_DEFAULT_SIZE.height,
+      defaultSize.width,
+      defaultSize.height,
     );
     const anchor = typeof node.data.anchor === 'number' ? node.data.anchor : 0.5;
 
@@ -389,28 +464,126 @@ export function resizeModelNodes(nodes: Node[]) {
       return node;
     }
 
-    const ports = resizedNodes.filter(
-      (candidate) =>
-        candidate.parentId === parentInterface.id && candidate.type === 'value-port',
-    );
-    const index = ports.findIndex((port) => port.id === node.id);
     const interfaceDimensions = getNodeDimensions(
       parentInterface,
-      VALUE_INTERFACE_DEFAULT_SIZE.width,
-      VALUE_INTERFACE_DEFAULT_SIZE.height,
+      getValueInterfaceDefaultSize(
+        getValueInterfaceOrientation(parentInterface),
+      ).width,
+      getValueInterfaceDefaultSize(
+        getValueInterfaceOrientation(parentInterface),
+      ).height,
     );
+    const portDimensions = getNodeDimensions(node, VALUE_PORT_SIZE, VALUE_PORT_SIZE);
     const position = {
-      x: (interfaceDimensions.width - VALUE_PORT_SIZE) / 2,
-      y:
-        (interfaceDimensions.height -
-          ports.length * VALUE_PORT_SIZE -
-          (ports.length - 1) * VALUE_PORT_GAP) /
-          2 +
-        index * (VALUE_PORT_SIZE + VALUE_PORT_GAP),
+      x: Math.max(
+        0,
+        Math.min(node.position.x, interfaceDimensions.width - portDimensions.width),
+      ),
+      y: Math.max(
+        0,
+        Math.min(node.position.y, interfaceDimensions.height - portDimensions.height),
+      ),
     };
 
     return { ...node, position };
   });
+}
+
+export type ValuePortArrangement =
+  | 'evenly-spaced'
+  | 'center-between-long-sides';
+
+export function arrangeValuePorts(
+  nodes: Node[],
+  interfaceId: string,
+  arrangement: ValuePortArrangement,
+) {
+  const valueInterface = nodes.find(
+    (node) => node.id === interfaceId && node.type === 'value-interface',
+  );
+  if (!valueInterface) {
+    return nodes;
+  }
+
+  const orientation = getValueInterfaceOrientation(valueInterface);
+  const isHorizontal = orientation === 'horizontal';
+  const ports = nodes
+    .filter(
+      (node) => node.parentId === interfaceId && node.type === 'value-port',
+    )
+    .sort((first, second) =>
+      isHorizontal
+        ? first.position.x - second.position.x ||
+          first.position.y - second.position.y
+        : first.position.y - second.position.y ||
+          first.position.x - second.position.x,
+    );
+  if (ports.length === 0) {
+    return nodes;
+  }
+
+  const defaultSize = getValueInterfaceDefaultSize(orientation);
+  const interfaceDimensions = getNodeDimensions(
+    valueInterface,
+    defaultSize.width,
+    defaultSize.height,
+  );
+  const totalPortLength = ports.reduce(
+    (length, port) => {
+      const dimensions = getNodeDimensions(port, VALUE_PORT_SIZE, VALUE_PORT_SIZE);
+      return length + (isHorizontal ? dimensions.width : dimensions.height);
+    },
+    0,
+  );
+  const gap = Math.max(
+    0,
+    ((isHorizontal ? interfaceDimensions.width : interfaceDimensions.height) -
+      totalPortLength) /
+      (ports.length + 1),
+  );
+  const positionsAlongLength = new Map<string, number>();
+  let nextPosition = gap;
+  ports.forEach((port) => {
+    positionsAlongLength.set(port.id, nextPosition);
+    const dimensions = getNodeDimensions(port, VALUE_PORT_SIZE, VALUE_PORT_SIZE);
+    nextPosition +=
+      (isHorizontal ? dimensions.width : dimensions.height) + gap;
+  });
+
+  return resizeModelNodes(
+    nodes.map((node) => {
+      if (node.parentId !== interfaceId || node.type !== 'value-port') {
+        return node;
+      }
+
+      const dimensions = getNodeDimensions(node, VALUE_PORT_SIZE, VALUE_PORT_SIZE);
+      const positionAlongLength = positionsAlongLength.get(node.id);
+      let x = node.position.x;
+      let y = node.position.y;
+      if (arrangement === 'evenly-spaced') {
+        if (positionAlongLength === undefined) {
+          throw new Error(`Für Wertport "${node.id}" wurde keine Position berechnet.`);
+        }
+        if (isHorizontal) {
+          x = positionAlongLength;
+        } else {
+          y = positionAlongLength;
+        }
+      } else if (isHorizontal) {
+        y = (interfaceDimensions.height - dimensions.height) / 2;
+      } else {
+        x = (interfaceDimensions.width - dimensions.width) / 2;
+      }
+
+      return {
+        ...node,
+        position: {
+          x,
+          y,
+        },
+      };
+    }),
+  );
 }
 
 export const initialNodes: Node[] = [
@@ -425,7 +598,10 @@ export const initialNodes: Node[] = [
     id: 'activity-1',
     parentId: 'actor-1',
     extent: 'parent',
-    position: { x: 12, y: ACTIVITY_TOP_PADDING },
+    position: {
+      x: (CONTAINER_MIN_SIZES.actor.width - ACTIVITY_WIDTH) / 2,
+      y: ACTIVITY_TOP_PADDING,
+    },
     data: {
       label: modelElementLabels['Value Activity'],
       description: '',
@@ -444,6 +620,8 @@ export type SelectedModelElement = {
   valueObject?: string;
   inputCount?: number;
   outputCount?: number;
+  valuePortCount?: number;
+  orientation?: ValueInterfaceOrientation;
   isMirrored?: boolean;
   incomingCount?: number;
   outgoingCount?: number;

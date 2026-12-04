@@ -139,6 +139,7 @@ export interface ValueInterface extends ModelElementBase {
 
   owner: ValueInterfaceOwner;
   portIds: string[];
+  orientation?: "vertical" | "horizontal";
 }
 
 // ==================================================
@@ -175,6 +176,31 @@ export interface ValueObject extends BaseElement {
 // 12. WERTAKTIVITÄT
 // ==================================================
 
+export interface ValueActivityLabelPosition {
+  x: number;
+  y: number;
+}
+
+export function isValueActivityLabelPosition(
+  value: unknown,
+): value is ValueActivityLabelPosition {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const position = value as { x?: unknown; y?: unknown };
+  return (
+    typeof position.x === "number" &&
+    Number.isFinite(position.x) &&
+    position.x >= 0 &&
+    position.x <= 1 &&
+    typeof position.y === "number" &&
+    Number.isFinite(position.y) &&
+    position.y >= 0 &&
+    position.y <= 1
+  );
+}
+
 export interface ValueActivity extends ModelElementBase {
   type: "valueActivity";
   germanName: "Wertaktivität";
@@ -191,6 +217,7 @@ export interface ValueActivity extends ModelElementBase {
         ownerId: string;
       };
 
+  labelPosition?: ValueActivityLabelPosition;
   expectedBenefit?: string;
 }
 

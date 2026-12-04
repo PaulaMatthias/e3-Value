@@ -15,6 +15,7 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 
 import {
   ReactFlow,
+  ConnectionMode,
   Background,
   Controls,
   Handle,
@@ -24,8 +25,11 @@ import {
   EdgeLabelRenderer,
   getStraightPath,
   NodeResizer,
+  getViewportForBounds,
+  useReactFlow,
   useUpdateNodeInternals,
 } from '@xyflow/react';
+import { toBlob } from 'html-to-image';
 
 import type {
   Node,
@@ -49,12 +53,13 @@ import {
   CONTAINER_MIN_SIZES,
   MODEL_ELEMENT_DRAG_TYPE,
   STIMULUS_SIZE,
-  VALUE_INTERFACE_DEFAULT_SIZE,
   VALUE_PORT_SIZE,
   getContainerDimensions,
   getLogicalHandleRole,
   getLogicalNodeDimensions,
   getLogicalNodePortCounts,
+  getValueInterfaceDefaultSize,
+  getValueInterfaceOrientation,
   createLogicalModelElement,
   modelElementLabels,
   modelElementTypes,
@@ -71,6 +76,10 @@ import type {
   E3ValueModel,
   ModelElement,
 } from '../../types/model';
+import {
+  isValueActivityLabelPosition,
+} from '../../types/model';
+import type { ValueActivityLabelPosition } from '../../types/model';
 
 function getPointerPosition(event: MouseEvent | TouchEvent) {
   if ('changedTouches' in event) {
@@ -108,7 +117,7 @@ function getNodeSize(node: Node) {
       : node.type === 'market-segment'
         ? CONTAINER_MIN_SIZES['market-segment']
         : node.type === 'value-interface'
-          ? VALUE_INTERFACE_DEFAULT_SIZE
+          ? getValueInterfaceDefaultSize(getValueInterfaceOrientation(node))
           : node.type === 'value-port'
             ? { width: VALUE_PORT_SIZE, height: VALUE_PORT_SIZE }
             : isStimulusNode(node)
@@ -129,6 +138,32 @@ function getNodeSize(node: Node) {
   };
 }
 
+function hasValueInterfaceOverlappingActivityLabel(activity: Node, nodes: Node[]) {
+  const activitySize = getNodeSize(activity);
+  const labelPosition = isValueActivityLabelPosition(activity.data.labelPosition)
+    ? activity.data.labelPosition
+    : { x: 0.5, y: 0.5 };
+  const labelCenter = {
+    x: activitySize.width * labelPosition.x,
+    y: activitySize.height * labelPosition.y,
+  };
+  const labelHeight = 14;
+
+  return nodes.some((node) => {
+    if (node.type !== 'value-interface' || node.parentId !== activity.id) {
+      return false;
+    }
+
+    const interfaceSize = getNodeSize(node);
+    return (
+      node.position.x <= labelCenter.x &&
+      node.position.x + interfaceSize.width >= labelCenter.x &&
+      node.position.y < labelCenter.y + labelHeight / 2 &&
+      node.position.y + interfaceSize.height > labelCenter.y - labelHeight / 2
+    );
+  });
+}
+
 type ModelConnectionKind =
   | 'default'
   | 'stimulus-interface'
@@ -140,6 +175,10 @@ type DependencyPointClickHandler = (
   nodeId: string,
   handleId: string,
   handleType: DependencyHandleType,
+) => void;
+type ValueActivityLabelPositionChangeHandler = (
+  nodeId: string,
+  position: ValueActivityLabelPosition,
 ) => void;
 type PendingDependencyEndpoint = {
   nodeId: string;
@@ -153,6 +192,8 @@ type NodeContextMenu = {
 };
 
 const DependencyPointClickContext = createContext<DependencyPointClickHandler | null>(null);
+const ValueActivityLabelPositionContext =
+  createContext<ValueActivityLabelPositionChangeHandler | null>(null);
 const LOGICAL_NODE_Z_INDEX = 10000;
 
 type PortFacing = 'up' | 'right' | 'down' | 'left';
@@ -210,7 +251,8 @@ function getModelConnectionKind(
     isStimulusNode(sourceNode) &&
     targetNode?.type === 'value-interface' &&
     connection.sourceHandle === 'stimulus-source' &&
-    connection.targetHandle === 'interface-dot'
+    (connection.targetHandle === 'interface-dot' ||
+      connection.targetHandle === 'dependency-source')
   ) {
     return 'stimulus-interface';
   }
@@ -248,9 +290,7 @@ function isAvailableDependencyHandle(
   let validHandle: boolean;
   if (node.type === 'value-interface') {
     validHandle =
-      endpoint === 'source'
-        ? handleId === 'dependency-source'
-        : handleId === 'interface-dot';
+      handleId === 'dependency-source' || handleId === 'interface-dot';
   } else if (node.type === 'and' || node.type === 'or') {
     validHandle =
       getLogicalHandleRole(
@@ -291,6 +331,27 @@ function isValidDependencyConnection(
   nodes: Node[],
   dependencyConnections: DependencyConnection[],
 ) {
+  if (
+    sourceNode.type === 'value-interface' &&
+    targetNode.type === 'value-interface'
+  ) {
+    return (
+      sourceNode.id !== targetNode.id &&
+      isAvailableDependencyHandle(
+        sourceNode,
+        connection.sourceHandle,
+        'source',
+        dependencyConnections,
+      ) &&
+      isAvailableDependencyHandle(
+        targetNode,
+        connection.targetHandle,
+        'target',
+        dependencyConnections,
+      )
+    );
+  }
+
   const hasValueInterface =
     sourceNode.type === 'value-interface' || targetNode.type === 'value-interface';
   const hasLogicalNode =
@@ -429,6 +490,7 @@ function getDependencyModelElement(
       graphic: 'roundedOval',
       owner: { ownerType: 'valueActivity', ownerId: parent.id },
       portIds: existing?.type === 'valueInterface' ? existing.portIds : [],
+      orientation: getValueInterfaceOrientation(node),
     };
   }
   if (
@@ -447,6 +509,9 @@ function getDependencyModelElement(
       germanName: 'Wertaktivität',
       englishName: 'Value Activity',
       graphic: 'roundedRectangle',
+      ...(isValueActivityLabelPosition(node.data.labelPosition)
+        ? { labelPosition: node.data.labelPosition }
+        : {}),
       performedBy:
         parent.type === 'actor'
           ? { ownerType: 'actor', ownerId: parent.id }
@@ -694,9 +759,18 @@ function layoutValuePortConnectionLabels(edges: Edge[], nodes: Node[]) {
     const boundsHeight =
       Math.abs(Math.sin(angleRadians)) * labelWidth +
       Math.abs(Math.cos(angleRadians)) * labelHeight;
+    let normalX = -Math.sin(angleRadians);
+    let normalY = Math.cos(angleRadians);
+    const shouldFlipNormal =
+      Math.abs(normalY) < 0.001 ? normalX > 0 : normalY > 0;
+    if (shouldFlipNormal) {
+      normalX = -normalX;
+      normalY = -normalY;
+    }
+    const labelOffset = labelHeight / 2 + 4;
     const makePosition = (fraction: number): ValuePortLabelPosition => ({
-      x: sourceX + deltaX * fraction,
-      y: sourceY + deltaY * fraction,
+      x: sourceX + deltaX * fraction + normalX * labelOffset,
+      y: sourceY + deltaY * fraction + normalY * labelOffset,
       angle,
     });
     const onSegmentPositions = segmentFractions.map(makePosition);
@@ -739,14 +813,13 @@ function layoutValuePortConnectionLabels(edges: Edge[], nodes: Node[]) {
     }
 
     if (!position) {
-      const centerX = (sourceX + targetX) / 2;
-      const centerY = (sourceY + targetY) / 2;
+      const center = makePosition(0.5);
       for (let index = 0; index <= labeledEdges.length + 10; index += 1) {
         const offsets = index === 0 ? [0] : [index * step, -index * step];
         const offsetPosition = offsets
           .map((offset) => ({
-            x: centerX + (deltaX / length) * offset,
-            y: centerY + (deltaY / length) * offset,
+            x: center.x + (deltaX / length) * offset,
+            y: center.y + (deltaY / length) * offset,
             angle,
           }))
           .find((candidate) =>
@@ -845,6 +918,102 @@ function ValuePortConnectionEdge({
         </EdgeLabelRenderer>
       )}
     </>
+  );
+}
+
+function getNearestStimulusBoundaryPoint(
+  anchorX: number,
+  anchorY: number,
+  width: number,
+  height: number,
+  anchorSide: 'left' | 'right',
+  towardX: number,
+  towardY: number,
+) {
+  const centerX = anchorX + (anchorSide === 'left' ? width / 2 : -width / 2);
+  const offsetX = towardX - centerX;
+  const offsetY = towardY - anchorY;
+  const radiusX = width / 2;
+  const radiusY = height / 2;
+  const normalizedDistance = Math.sqrt(
+    (offsetX * offsetX) / (radiusX * radiusX) +
+      (offsetY * offsetY) / (radiusY * radiusY),
+  );
+
+  return normalizedDistance > 0
+    ? {
+        x: centerX + offsetX / normalizedDistance,
+        y: anchorY + offsetY / normalizedDistance,
+      }
+    : { x: anchorX, y: anchorY };
+}
+
+function StimulusConnectionEdge({
+  id,
+  source,
+  sourceX,
+  sourceY,
+  target,
+  targetX,
+  targetY,
+  style,
+  markerStart,
+  markerEnd,
+  interactionWidth,
+}: EdgeProps) {
+  const { getNode } = useReactFlow();
+  const sourceNode = getNode(source);
+  const targetNode = getNode(target);
+  let edgeSourceX = sourceX;
+  let edgeSourceY = sourceY;
+  let edgeTargetX = targetX;
+  let edgeTargetY = targetY;
+
+  if (sourceNode?.type === 'stop-stimulus') {
+    const point = getNearestStimulusBoundaryPoint(
+      sourceX,
+      sourceY,
+      getNodeSize(sourceNode).width,
+      getNodeSize(sourceNode).height,
+      'right',
+      targetX,
+      targetY,
+    );
+    edgeSourceX = point.x;
+    edgeSourceY = point.y;
+  }
+
+  if (targetNode?.type === 'stop-stimulus') {
+    const { width, height } = getNodeSize(targetNode);
+    const point = getNearestStimulusBoundaryPoint(
+      targetX,
+      targetY,
+      width,
+      height,
+      'left',
+      edgeSourceX,
+      edgeSourceY,
+    );
+    edgeTargetX = point.x;
+    edgeTargetY = point.y;
+  }
+
+  const [path] = getStraightPath({
+    sourceX: edgeSourceX,
+    sourceY: edgeSourceY,
+    targetX: edgeTargetX,
+    targetY: edgeTargetY,
+  });
+
+  return (
+    <BaseEdge
+      id={id}
+      path={path}
+      style={style}
+      markerStart={markerStart}
+      markerEnd={markerEnd}
+      interactionWidth={interactionWidth}
+    />
   );
 }
 
@@ -1003,6 +1172,7 @@ type ModelCanvasProps = {
   onTrashActiveChange: (isActive: boolean) => void;
   onSelectedElementChange: (element: SelectedModelElement | null) => void;
   onBeforeChange: () => void;
+  onPngExportReady: (exporter: (() => Promise<void>) | null) => void;
 };
 
 type ResizableNodeProps = {
@@ -1100,7 +1270,7 @@ function MarketSegmentNode({ id, data, selected }: NodeProps<MarketSegmentFlowNo
 }
 
 type ValueInterfaceFlowNode = Node<
-  { label: string; side: InterfaceSide },
+  { label: string; side: InterfaceSide; orientation?: 'vertical' | 'horizontal' },
   'value-interface'
 >;
 
@@ -1174,7 +1344,14 @@ function StimulusNode({ id, data, selected }: NodeProps<StimulusFlowNode>) {
           id="stimulus-source"
           type="source"
           position={Position.Right}
-          className="stimulus-node__handle"
+          className={`stimulus-node__handle${
+            data.kind === 'stop-stimulus' ? ' stimulus-node__handle--visible' : ''
+          }`}
+          aria-label={
+            data.kind === 'stop-stimulus'
+              ? 'Verbindungspunkt des Stopp-Stimulus'
+              : undefined
+          }
           onClick={
             data.kind === 'start-stimulus'
               ? () => onDependencyPointClick?.(id, 'stimulus-source', 'source')
@@ -1240,10 +1417,149 @@ function ValuePortNode({ id, data, selected }: NodeProps<ValuePortFlowNode>) {
 type DefaultFlowNode = Node<Record<string, unknown>, 'default'>;
 
 function DefaultModelNode({ id, data, selected }: NodeProps<DefaultFlowNode>) {
+  const isValueActivity = data.kind === 'value-activity';
+  const labelAtBottom = data.labelAtBottom === true;
+  const onLabelPositionChange = useContext(ValueActivityLabelPositionContext);
+  const labelDragRef = useRef<{
+    pointerId: number;
+    nodeElement: HTMLElement;
+    startClientX: number;
+    startClientY: number;
+    startCenterX: number;
+    startCenterY: number;
+    position: ValueActivityLabelPosition;
+    moved: boolean;
+  } | null>(null);
+  const [previewLabelPosition, setPreviewLabelPosition] =
+    useState<ValueActivityLabelPosition | null>(null);
+  const storedLabelPosition = isValueActivityLabelPosition(data.labelPosition)
+    ? data.labelPosition
+    : null;
+  const labelPosition =
+    previewLabelPosition ??
+    (labelAtBottom
+      ? { x: 0.5, y: 0.68 }
+      : storedLabelPosition ?? { x: 0.5, y: 0.5 });
+  const label = typeof data.label === 'string' ? data.label : '';
+
+  const onLabelPointerDown = (event: React.PointerEvent<HTMLSpanElement>) => {
+    if (!isValueActivity || event.button !== 0) {
+      return;
+    }
+
+    const nodeElement = event.currentTarget.closest('.react-flow__node');
+    if (!(nodeElement instanceof HTMLElement)) {
+      return;
+    }
+
+    const nodeBounds = nodeElement.getBoundingClientRect();
+    const labelBounds = event.currentTarget.getBoundingClientRect();
+    labelDragRef.current = {
+      pointerId: event.pointerId,
+      nodeElement,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startCenterX: labelBounds.left + labelBounds.width / 2,
+      startCenterY: labelBounds.top + labelBounds.height / 2,
+      position: {
+        x:
+          (labelBounds.left + labelBounds.width / 2 - nodeBounds.left) /
+          nodeBounds.width,
+        y:
+          (labelBounds.top + labelBounds.height / 2 - nodeBounds.top) /
+          nodeBounds.height,
+      },
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const onLabelPointerMove = (event: React.PointerEvent<HTMLSpanElement>) => {
+    const drag = labelDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+
+    const nodeBounds = drag.nodeElement.getBoundingClientRect();
+    const labelBounds = event.currentTarget.getBoundingClientRect();
+    if (nodeBounds.width <= 0 || nodeBounds.height <= 0) {
+      return;
+    }
+
+    const deltaX = event.clientX - drag.startClientX;
+    const deltaY = event.clientY - drag.startClientY;
+    const minCenterX = nodeBounds.left + labelBounds.width / 2 + 4;
+    const maxCenterX = nodeBounds.right - labelBounds.width / 2 - 4;
+    const minCenterY = nodeBounds.top + labelBounds.height / 2 + 4;
+    const maxCenterY = nodeBounds.bottom - labelBounds.height / 2 - 4;
+    const centerX =
+      minCenterX <= maxCenterX
+        ? Math.max(minCenterX, Math.min(maxCenterX, drag.startCenterX + deltaX))
+        : nodeBounds.left + nodeBounds.width / 2;
+    const centerY =
+      minCenterY <= maxCenterY
+        ? Math.max(minCenterY, Math.min(maxCenterY, drag.startCenterY + deltaY))
+        : nodeBounds.top + nodeBounds.height / 2;
+    const position = {
+      x: (centerX - nodeBounds.left) / nodeBounds.width,
+      y: (centerY - nodeBounds.top) / nodeBounds.height,
+    };
+
+    drag.position = position;
+    drag.moved ||= deltaX * deltaX + deltaY * deltaY > 9;
+    setPreviewLabelPosition(position);
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const finishLabelDrag = (
+    event: React.PointerEvent<HTMLSpanElement>,
+    shouldCommit: boolean,
+  ) => {
+    const drag = labelDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+
+    labelDragRef.current = null;
+    if (shouldCommit && drag.moved) {
+      onLabelPositionChange?.(id, drag.position);
+    }
+    setPreviewLabelPosition(null);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    event.stopPropagation();
+  };
+
   return (
     <>
       <ModelNodeResizer id={id} selected={selected} minWidth={60} minHeight={24} />
-      {typeof data.label === 'string' ? data.label : ''}
+      {isValueActivity ? (
+        <>
+          <span className="value-activity-node__label-measure" aria-hidden="true">
+            {label}
+          </span>
+          <span
+            className="value-activity-node__label nodrag nopan"
+            title="Beschriftung innerhalb der Wertaktivität verschieben"
+            style={{
+              left: `${labelPosition.x * 100}%`,
+              top: `${labelPosition.y * 100}%`,
+            }}
+            onPointerDown={onLabelPointerDown}
+            onPointerMove={onLabelPointerMove}
+            onPointerUp={(event) => finishLabelDrag(event, true)}
+            onPointerCancel={(event) => finishLabelDrag(event, false)}
+          >
+            {label}
+          </span>
+        </>
+      ) : (
+        label
+      )}
       <Handle
         type="target"
         position={Position.Top}
@@ -1463,6 +1779,7 @@ const nodeTypes = {
 
 const edgeTypes = {
   valuePortConnection: ValuePortConnectionEdge,
+  stimulusConnection: StimulusConnectionEdge,
 };
 
 function ModelCanvas({
@@ -1478,6 +1795,7 @@ function ModelCanvas({
   onTrashActiveChange,
   onSelectedElementChange,
   onBeforeChange,
+  onPngExportReady,
 }: ModelCanvasProps) {
   const [flowInstance, setFlowInstance] = useState<ReactFlowInstance<Node, Edge> | null>(null);
   const [dropMessage, setDropMessage] = useState('');
@@ -1485,23 +1803,132 @@ function ModelCanvas({
     useState<PendingDependencyEndpoint | null>(null);
   const [contextMenu, setContextMenu] = useState<NodeContextMenu | null>(null);
   const isResizingRef = useRef(false);
+  const exportCanvasAsPng = useCallback(async () => {
+    if (!flowInstance) {
+      throw new Error('Die Zeichenfläche ist noch nicht bereit.');
+    }
+
+    const viewportElement = document.querySelector<HTMLElement>(
+      '.react-flow__viewport',
+    );
+    if (!viewportElement) {
+      throw new Error('Die Zeichenfläche wurde nicht gefunden.');
+    }
+
+    const nodeIds = flowInstance.getNodes().map((node) => node.id);
+    if (nodeIds.length === 0) {
+      throw new Error('Das Modell enthält keine exportierbaren Elemente.');
+    }
+
+    const bounds = flowInstance.getNodesBounds(nodeIds);
+    const padding = 48;
+    const width = Math.ceil(bounds.width + padding * 2);
+    const height = Math.ceil(bounds.height + padding * 2);
+    const viewport = getViewportForBounds(
+      bounds,
+      width,
+      height,
+      1,
+      1,
+      padding,
+    );
+    const imageBlob = await toBlob(viewportElement, {
+      backgroundColor: '#ffffff',
+      width,
+      height,
+      style: {
+        width: `${width}px`,
+        height: `${height}px`,
+        transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+        transformOrigin: 'top left',
+      },
+      filter: (element) =>
+        !element.classList?.contains('react-flow__handle') &&
+        !element.classList?.contains('react-flow__resize-control'),
+    });
+    if (!imageBlob) {
+      throw new Error('Das PNG-Bild konnte nicht erstellt werden.');
+    }
+
+    const imageUrl = URL.createObjectURL(imageBlob);
+    const link = document.createElement('a');
+    link.href = imageUrl;
+    link.download = 'e3-value-modell.png';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(imageUrl), 1000);
+  }, [flowInstance]);
+
+  useEffect(() => {
+    onPngExportReady(exportCanvasAsPng);
+    return () => onPngExportReady(null);
+  }, [exportCanvasAsPng, onPngExportReady]);
+
   const renderedNodes = useMemo(
     () =>
-      nodes.map((node) =>
-        node.type === 'and' || node.type === 'or'
-          ? { ...node, zIndex: LOGICAL_NODE_Z_INDEX }
-          : node,
-      ),
+      nodes.map((node) => {
+        if (node.type === 'and' || node.type === 'or') {
+          return { ...node, zIndex: LOGICAL_NODE_Z_INDEX };
+        }
+        if (isValueActivityNode(node)) {
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              labelAtBottom: hasValueInterfaceOverlappingActivityLabel(node, nodes),
+            },
+          };
+        }
+        return node;
+      }),
     [nodes],
   );
   const renderedEdges = useMemo(
     () =>
-      layoutValuePortConnectionLabels(edges, nodes).map((edge) =>
-        edge.className?.split(/\s+/).includes('dependency-path')
-          ? { ...edge, markerStart: undefined, markerEnd: undefined }
-          : edge,
-      ),
+      layoutValuePortConnectionLabels(edges, nodes).map((edge) => {
+        const classNames = edge.className?.split(/\s+/) ?? [];
+        if (classNames.includes('dependency-path')) {
+          return {
+            ...edge,
+            type: 'stimulusConnection',
+            markerStart: undefined,
+            markerEnd: undefined,
+          };
+        }
+        return classNames.includes('stimulus-interface-edge')
+          ? { ...edge, type: 'stimulusConnection' }
+          : edge;
+      }),
     [edges, nodes],
+  );
+
+  const handleValueActivityLabelPositionChange = useCallback(
+    (nodeId: string, position: ValueActivityLabelPosition) => {
+      const currentNode = nodes.find((node) => node.id === nodeId);
+      if (!currentNode || !isValueActivityNode(currentNode)) {
+        return;
+      }
+
+      const updatedNodes = nodes.map((node) =>
+        node.id === nodeId
+          ? { ...node, data: { ...node.data, labelPosition: position } }
+          : node,
+      );
+      onBeforeChange();
+      setNodes((currentNodes) =>
+        currentNodes.map((node) =>
+          node.id === nodeId
+            ? { ...node, data: { ...node.data, labelPosition: position } }
+            : node,
+        ),
+      );
+      setModel((currentModel) => ({
+        ...currentModel,
+        elements: upsertDependencyModelElements(currentModel, updatedNodes, [nodeId]),
+      }));
+    },
+    [nodes, onBeforeChange, setModel, setNodes],
   );
 
   const placeLogicalNode = useCallback(
@@ -1786,8 +2213,12 @@ function ModelCanvas({
           (node) =>
             node.parentId === container.id && node.data.kind === 'value-activity',
         );
+        const activityX =
+          container.type === 'actor'
+            ? Math.max(12, (getNodeSize(container).width - ACTIVITY_WIDTH) / 2)
+            : 12;
         let row = 0;
-        let position = { x: 12, y: ACTIVITY_TOP_PADDING };
+        let position = { x: activityX, y: ACTIVITY_TOP_PADDING };
         while (
           existingActivities.some((activity) => {
             const activityWidth =
@@ -1804,7 +2235,7 @@ function ModelCanvas({
         ) {
           row += 1;
           position = {
-            x: 12,
+            x: activityX,
             y: ACTIVITY_TOP_PADDING + row * (ACTIVITY_HEIGHT + ACTIVITY_GAP),
           };
         }
@@ -1848,17 +2279,20 @@ function ModelCanvas({
         }
 
         const side = getNearestSide(target.bounds, dropPosition);
+        const orientation =
+          side === 'top' || side === 'bottom' ? 'horizontal' : 'vertical';
         const anchor = getSideAnchor(side, target.bounds, dropPosition);
         const newNode: Node = {
           id: `value-interface-${crypto.randomUUID()}`,
           type: 'value-interface',
           parentId: target.node.id,
           position: { x: 0, y: 0 },
-          style: VALUE_INTERFACE_DEFAULT_SIZE,
+          style: getValueInterfaceDefaultSize(orientation),
           data: {
             label: modelElementLabels['Value Interface'],
             side,
             anchor,
+            orientation,
             kind: 'value-interface',
           },
         };
@@ -1881,12 +2315,28 @@ function ModelCanvas({
           return;
         }
 
+        const position = {
+          x: Math.max(
+            0,
+            Math.min(
+              dropPosition.x - target.bounds.position.x - VALUE_PORT_SIZE / 2,
+              target.bounds.width - VALUE_PORT_SIZE,
+            ),
+          ),
+          y: Math.max(
+            0,
+            Math.min(
+              dropPosition.y - target.bounds.position.y - VALUE_PORT_SIZE / 2,
+              target.bounds.height - VALUE_PORT_SIZE,
+            ),
+          ),
+        };
         const newNode: Node = {
           id: `value-port-${crypto.randomUUID()}`,
           type: 'value-port',
           parentId: target.node.id,
           extent: 'parent',
-          position: { x: 0, y: 0 },
+          position,
           style: { width: VALUE_PORT_SIZE, height: VALUE_PORT_SIZE },
           data: {
             label: modelElementLabels['Value Port'],
@@ -2002,15 +2452,26 @@ function ModelCanvas({
 
       onBeforeChange();
       if (connectionKind === 'dependency') {
+        const sourceNode = nodes.find((node) => node.id === connection.source);
+        const targetNode = nodes.find((node) => node.id === connection.target);
+        const normalizedConnection =
+          sourceNode?.type === 'value-interface' &&
+          targetNode?.type === 'value-interface'
+            ? {
+                ...connection,
+                sourceHandle: 'dependency-source',
+                targetHandle: 'dependency-source',
+              }
+            : connection;
         const dependencyConnection: DependencyConnection = {
           id: `dependency-${crypto.randomUUID()}`,
-          sourceElementId: connection.source,
-          targetElementId: connection.target,
-          ...(connection.sourceHandle
-            ? { sourceHandleId: connection.sourceHandle }
+          sourceElementId: normalizedConnection.source,
+          targetElementId: normalizedConnection.target,
+          ...(normalizedConnection.sourceHandle
+            ? { sourceHandleId: normalizedConnection.sourceHandle }
             : {}),
-          ...(connection.targetHandle
-            ? { targetHandleId: connection.targetHandle }
+          ...(normalizedConnection.targetHandle
+            ? { targetHandleId: normalizedConnection.targetHandle }
             : {}),
         };
         const dependencyEdge: Edge = {
@@ -2255,7 +2716,10 @@ function ModelCanvas({
       const selectedNode = selectedNodes[0];
       onSelectedElementChange({
         id: selectedNode.id,
-        type: selectedNode.type ?? 'default',
+        type:
+          selectedNode.data.kind === 'value-activity'
+            ? 'value-activity'
+            : selectedNode.type ?? 'default',
         label: typeof selectedNode.data.label === 'string' ? selectedNode.data.label : '',
         description:
           typeof selectedNode.data.description === 'string'
@@ -2268,6 +2732,17 @@ function ModelCanvas({
         hostSide: isInterfaceSide(selectedNode.data.hostSide)
           ? selectedNode.data.hostSide
           : undefined,
+        orientation:
+          selectedNode.type === 'value-interface'
+            ? getValueInterfaceOrientation(selectedNode)
+            : undefined,
+        valuePortCount:
+          selectedNode.type === 'value-interface'
+            ? nodes.filter(
+                (node) =>
+                  node.parentId === selectedNode.id && node.type === 'value-port',
+              ).length
+            : undefined,
         inputCount:
           selectedNode.type === 'and'
             ? 2
@@ -2285,7 +2760,7 @@ function ModelCanvas({
           selectedNode.data.isMirrored === true,
       });
     },
-    [onSelectedElementChange],
+    [nodes, onSelectedElementChange],
   );
 
   return (
@@ -2295,10 +2770,14 @@ function ModelCanvas({
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
-      <DependencyPointClickContext.Provider value={handleDependencyPointClick}>
-        <ReactFlow
+      <ValueActivityLabelPositionContext.Provider
+        value={handleValueActivityLabelPositionChange}
+      >
+        <DependencyPointClickContext.Provider value={handleDependencyPointClick}>
+          <ReactFlow
           nodes={renderedNodes}
           edges={renderedEdges}
+          connectionMode={ConnectionMode.Loose}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
@@ -2373,8 +2852,9 @@ function ModelCanvas({
         >
           <Background />
           <Controls />
-        </ReactFlow>
-      </DependencyPointClickContext.Provider>
+          </ReactFlow>
+        </DependencyPointClickContext.Provider>
+      </ValueActivityLabelPositionContext.Provider>
       {contextMenu && (
         <div
           className="canvas-context-menu"
