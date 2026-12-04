@@ -8,9 +8,62 @@
   border-left: 1px solid #ddd;
 }
 
-.properties-panel h2 {
-  font-size: 18px;
+.properties-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 20px;
+}
+
+.properties-panel__header h2 {
+  font-size: 18px;
+  margin: 0;
+}
+
+.properties-panel__toggle,
+.properties-panel-reopen {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 5px;
+  border: 1px solid #d1d5da;
+  background: #fff;
+  color: #263445;
+  cursor: pointer;
+}
+
+.properties-panel__toggle {
+  flex: none;
+  border-radius: 4px;
+}
+
+.properties-panel__toggle:hover,
+.properties-panel-reopen:hover {
+  background: #e8edf5;
+}
+
+.properties-panel__toggle svg,
+.properties-panel-reopen svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.properties-panel-reopen {
+  position: fixed;
+  z-index: 20;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 14%);
 }
 
 .properties-panel p {

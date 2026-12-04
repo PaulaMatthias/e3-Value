@@ -324,14 +324,6 @@
   pointer-events: all;
 }
 
-.stimulus-node__handle--visible {
-  right: -3px;
-  width: 6px;
-  height: 6px;
-  background: #000;
-  opacity: 1;
-}
-
 .value-port-node-wrapper {
   position: relative;
   width: 100%;

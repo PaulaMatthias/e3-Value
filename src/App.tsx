@@ -86,6 +86,7 @@ function App() {
   const trashRef = useRef<HTMLDivElement>(null);
   const [trashIsActive, setTrashIsActive] = useState(false);
   const [selectedElement, setSelectedElement] = useState<SelectedModelElement | null>(null);
+  const [isPropertiesPanelVisible, setIsPropertiesPanelVisible] = useState(true);
   const [nodes, setNodes] = useState<Node[]>(initialNodes);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [placementType, setPlacementType] = useState<'AND Node' | 'OR Node' | null>(null);
@@ -577,11 +578,28 @@ function App() {
         />
       </main>
 
-      <PropertiesPanel
-        selectedElement={selectedElementDetails}
-        onChange={handleElementChange}
-        onArrangeValuePorts={handleValuePortArrangement}
-      />
+      {isPropertiesPanelVisible ? (
+        <PropertiesPanel
+          selectedElement={selectedElementDetails}
+          onChange={handleElementChange}
+          onArrangeValuePorts={handleValuePortArrangement}
+          onToggleVisibility={() => setIsPropertiesPanelVisible(false)}
+        />
+      ) : (
+        <button
+          type="button"
+          className="properties-panel-reopen"
+          aria-label="Eigenschaften einblenden"
+          aria-controls="properties-panel"
+          aria-expanded={false}
+          title="Eigenschaften einblenden"
+          onClick={() => setIsPropertiesPanelVisible(true)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </button>
+      )}
       {isModelTableOpen && (
         <ModelTableDialog nodes={nodes} edges={edges} onClose={closeModelTable} />
       )}

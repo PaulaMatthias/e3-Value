@@ -1344,14 +1344,7 @@ function StimulusNode({ id, data, selected }: NodeProps<StimulusFlowNode>) {
           id="stimulus-source"
           type="source"
           position={Position.Right}
-          className={`stimulus-node__handle${
-            data.kind === 'stop-stimulus' ? ' stimulus-node__handle--visible' : ''
-          }`}
-          aria-label={
-            data.kind === 'stop-stimulus'
-              ? 'Verbindungspunkt des Stopp-Stimulus'
-              : undefined
-          }
+          className="stimulus-node__handle"
           onClick={
             data.kind === 'start-stimulus'
               ? () => onDependencyPointClick?.(id, 'stimulus-source', 'source')

@@ -12,12 +12,14 @@ type PropertiesPanelProps = {
   selectedElement: SelectedModelElement | null;
   onChange: (id: string, changes: ModelElementChanges) => void;
   onArrangeValuePorts: (interfaceId: string, arrangement: ValuePortArrangement) => void;
+  onToggleVisibility: () => void;
 };
 
 function PropertiesPanel({
   selectedElement,
   onChange,
   onArrangeValuePorts,
+  onToggleVisibility,
 }: PropertiesPanelProps) {
   const isEditableElement =
     selectedElement?.type === 'actor' ||
@@ -32,8 +34,23 @@ function PropertiesPanel({
     selectedElement?.type === 'and' || selectedElement?.type === 'or';
 
   return (
-    <aside className="properties-panel">
-      <h2>Eigenschaften</h2>
+    <aside className="properties-panel" id="properties-panel">
+      <header className="properties-panel__header">
+        <h2>Eigenschaften</h2>
+        <button
+          type="button"
+          className="properties-panel__toggle"
+          aria-label="Eigenschaften ausblenden"
+          aria-controls="properties-panel"
+          aria-expanded={true}
+          title="Eigenschaften ausblenden"
+          onClick={onToggleVisibility}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+        </button>
+      </header>
 
       {!selectedElement ? (
         <p>Kein Element ausgewählt.</p>
